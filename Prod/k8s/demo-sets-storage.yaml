@@ -1,10 +1,9 @@
 # Storage for the per-bus demo footage, and the Job that fills it from S3.
-# Paste into Portainer (namespace bms-dev) BEFORE the bms-video Deployment
-# mounts the volume: it is ReadWriteOnce, so the Job and the pod can't hold it
-# from two different nodes. See DEPLOY.md "Per-bus demo footage".
+# The volume is ReadWriteOnce: the Job runs on bms-video's node, so CCTV stays
+# up while it copies. See DEPLOY.md "Per-bus demo footage".
 #
-# To change the footage: update S3, scale bms-video to 0, delete this Job,
-# apply the file again, wait for Completed, scale bms-video back to 1.
+# To change the footage: update S3, delete this Job, apply the file again, wait
+# for Completed, then restart bms-video (it reads the sets at start).
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -39,6 +38,15 @@ spec:
                   - key: kubernetes.io/hostname
                     operator: NotIn
                     values: ["ip-172-31-4-81"]   # no outbound internet
+        # Next to the running bms-video: one node may mount the volume in both.
+        podAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                topologyKey: kubernetes.io/hostname
+                labelSelector:
+                  matchLabels:
+                    app: bms-video
       containers:
         - name: load
           image: public.ecr.aws/aws-cli/aws-cli:latest

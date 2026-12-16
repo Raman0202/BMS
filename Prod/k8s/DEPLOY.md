@@ -206,4 +206,5 @@ No SSH needed:
    2026-12-16), so applying it again is safe. Change all three together.
 6. The log must say `demo: 15 demo sets for 50 buses`. Then deploy the frontend.
 
-The sets are read at start: restart the pod after changing them.
+To add sets: upload them to S3, run the Job again (delete it first), then
+restart the pod, which reads the sets at start. CCTV stays up while it copies.
