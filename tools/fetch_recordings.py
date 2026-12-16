@@ -3,7 +3,8 @@
     python tools/fetch_recordings.py            # run from the repo root; safe to stop and re-run
 
 Files land in OUT/<bus>/<day>/, outside the repo (OneDrive + git). Chemito's
-download task pulls the footage off the bus over 4G, so a bus must be online;
+download task pulls the footage off the bus over 4G, so a bus must be online
+until its task is complete (then Chemito's server has the copy);
 unfinished tasks live on the vendor's side for 7 days and are picked up again
 by their id on the next pass or run.
 
@@ -165,6 +166,10 @@ def fetch_day(client, bus, terid, day):
             save(key, task=None, done=True, note=f"vendor never started task {task} (state 8)")
             log(key, "vendor won't fetch this day (state 8)")
             return True
+        if st.get("state") in (4, 6):  # failed on the vendor's side: ask again on the next pass
+            save(key, task=None, note=f"task {task} failed (state {st['state']})")
+            log(key, f"vendor task failed (state {st['state']}), will ask again")
+            return False
         if st.get("percent", 0) != percent:
             percent, moved = st.get("percent", 0), time.time()
         elif time.time() - moved > STALL:
@@ -213,6 +218,10 @@ def recorded_days(client, terid):
     return sorted((d for d in days if f"{d} {TO}" < now), reverse=True)
 
 
+def asked(bus):
+    return sum(1 for k, v in list(state.items()) if k.startswith(bus + "/") and v.get("task"))
+
+
 def plan(bus, days):
     """Days still to fetch, best first: open tasks, then new days up to DAYS."""
     mine = {k.split("/")[1]: v for k, v in list(state.items()) if k.startswith(bus + "/")}
@@ -225,11 +234,18 @@ def plan(bus, days):
 def bus_worker(client, bus, terid):
     while not stop.is_set():
         try:
-            days = recorded_days(client, terid)
+            try:
+                days = recorded_days(client, terid)
+            except (APIError, RuntimeError):  # bus offline: what it already sent to the vendor can still be fetched
+                days = []
+                if not plan(bus, days) and asked(bus) < DAYS:
+                    raise
             failed = 0
             while failed < 3 and not stop.is_set():  # 3 in a row: most likely offline, leave it alone for a while
                 todo = plan(bus, days)
                 if not todo:
+                    if not days and asked(bus) < DAYS:
+                        break  # more to ask for once it is online
                     log(bus, "ALL DAYS DONE")
                     return
                 day = todo[failed % len(todo)]
