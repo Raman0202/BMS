@@ -45,6 +45,7 @@ spec:
           command: ["/bin/sh", "-ec"]
           args:
             - |
+              aws configure set default.s3.max_concurrent_requests 4   # 10 (default) ran out of memory
               aws s3 sync s3://bms-itms/DTC/video/demo-sets/ /data --delete --no-progress --only-show-errors
               chmod -R a+rX /data
               test -s /data/buses.txt
@@ -55,7 +56,7 @@ spec:
               value: ap-south-1
           resources:
             requests: { cpu: 100m, memory: 256Mi }
-            limits: { memory: 1Gi }
+            limits: { memory: 2Gi }
           volumeMounts:
             - name: demo-sets
               mountPath: /data
