@@ -24,7 +24,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FFMPEG = os.path.join(ROOT, "tools", "ffmpeg.exe")
 IN, OUT = "C:/bms-recordings", "C:/bms-recordings/_sets"
 CAMS, FPS, SEG = range(1, 8), 25, 2
-MIN_SECONDS = 120
+MIN_SECONDS, MAX_SECONDS = 120, 600
 SETS_AT_ONCE = 3  # x4 cameras each = 12 encoders
 # <bus>-YYMMDD-HHMMSS-HHMMSS-..p4<cam>...
 NAME = re.compile(r"-(\d{6})-(\d{6})-(\d{6})-\d+p4(\d\d)")
@@ -46,7 +46,7 @@ def window(cams):
     """(start, seconds) every camera has footage for, whole segments only."""
     start = max(p[0][0] for p in cams.values())
     end = min(max(x[1] for x in p) for p in cams.values())
-    return start, int((end - start).total_seconds()) // SEG * SEG
+    return start, min(int((end - start).total_seconds()), MAX_SECONDS) // SEG * SEG
 
 
 def encode(cam, files, start, seconds, dst):

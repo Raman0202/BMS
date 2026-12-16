@@ -30,7 +30,8 @@ from vendorclients.chemitoapi import APIError, Client  # noqa: E402
 
 OUT = "C:/bms-recordings"
 FROM, TO = "12:00:00", "14:00:00"
-BUSES = {"DL1PD8621", "DL1PD8679", "DL1PD8588", "DL1PD8633", "DLPD8611"}
+BUSES = {"DL1PD8621", "DL1PD8679", "DL1PD8588", "DL1PD8633", "DLPD8611",
+         "DL1PD8586", "DL1PD8587", "DL1PD8641", "DL1PD8643", "DL1PD8673"}
 DAYS = 3  # per bus, newest first; a task already created counts, whatever its day
 CLIP = timedelta(minutes=10)  # one clip per bus and day, at a random start inside FROM..TO
 CAMS = list(range(1, 8))
@@ -70,6 +71,8 @@ def login(client, dead_key):
     with _login_lock:
         if client.key and client.key != dead_key:
             return
+        if not os.environ.get(PASSWORD_ENV):
+            raise SystemExit(f"session ended, set {PASSWORD_ENV} and run again")
         wait = _last_login + LOGIN_GAP - time.time()
         if wait > 0:
             log(f"session lost, logging in again in {wait:.0f}s")
@@ -245,7 +248,7 @@ def bus_worker(client, bus, terid):
 
 
 def main():
-    if not os.environ.get(PASSWORD_ENV):
+    if not os.environ.get(PASSWORD_ENV) and not os.path.exists(KEY_FILE):
         sys.exit(f"set {PASSWORD_ENV} ({USER}'s password) first")
     os.makedirs(OUT, exist_ok=True)
     if os.path.exists(STATE_FILE):
