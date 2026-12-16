@@ -1,62 +1,113 @@
-# Replaces prototype/k8s/portainer-stack.yaml — the Go+MediaMTX deployment
-# is being retired, this Python API takes over the same namespace, Service
-# name, and NodePort (30080) so nothing pointing at the old address needs to
-# change. See k8s/DEPLOY.md "Decommissioning the Go deployment" for the
-# one-time cutover steps (deleting the old Deployment/Services this file
-# does not replace: bms-video, bms-ingest, mediamtx-config).
-#
-# No mediamtx-config ConfigMap, no bms-ingest Service (no RTMP/WebRTC/N9M —
-# Prod only serves vendors that hand back a direct URL), no castmaster
-# entry (Prod doesn't implement it).
-
+# bms-video as it runs in the cluster (exported from the live objects 2026-12-16).
+# Safe to apply again. Change this file, not only the live Deployment.
+# Not in here, must already exist in bms-dev: vendor-credentials (ConfigMap and
+# Secret), ecr-pull-secret, and the demo-sets volume (demo-sets-storage.yaml).
 apiVersion: v1
 kind: Namespace
 metadata:
   name: bms-dev
-
 ---
-# Vendor-less bridge config (see Prod/config/*.json.example). vendors.json's
-# passwords are deliberately left empty here — they come from the separate
-# vendor-credentials Secret instead, via VENDOR_<NAME>_PASSWORD env vars
-# (settings.py fills a blank password from that env var, same as Go's
-# config/vendors.go did). Edit buses.json here to add/reassign a bus; no
-# image rebuild needed, just `kubectl apply` + a rollout restart (mounted
-# config).
-#
-# Same ConfigMap NAME as the Go deployment used — reused, not duplicated.
-# This apply overwrites its contents (dropping castmaster/n9m entries,
-# which this API doesn't serve); that's the point of the cutover.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: mediamtx-config
+  namespace: bms-dev
+data:
+  mediamtx.yml: |
+    logLevel: info
+    logDestinations: [stdout]
+
+    rtspAddress: :8554
+    rtmpAddress: :1935
+    hlsAddress: :8888
+    webrtcAddress: :8889
+    apiAddress: :9997
+    api: yes
+    playback: yes
+    playbackAddress: :9996
+
+    protocols: [tcp, udp]
+    readTimeout: 10s
+    writeTimeout: 10s
+    webrtcICEServers2: []
+
+    # Overridden at runtime via MTX_WEBRTCADDITIONALHOSTS / MTX_WEBRTCLOCALUDPADDRESS
+    # env vars on the Deployment below — keep in sync with the bms-ingest
+    # Service's UDP nodePort.
+    webrtcAdditionalHosts: [127.0.0.1]
+    webrtcLocalUDPAddress: :18189
+
+    hlsAlwaysRemux: yes
+    hlsVariant: fmp4
+    hlsSegmentCount: 7
+    hlsSegmentDuration: 1s
+    hlsPartDuration: 200ms
+
+    # Allow anonymous publish and read for dev. Lock this down before this
+    # is reachable from the public internet — see REMOTE_BUSES_SETUP.md.
+    authMethod: internal
+    authInternalUsers:
+      - user: any
+        pass:
+        ips: []
+        permissions:
+          - action: publish
+            path:
+          - action: read
+            path:
+          - action: playback
+            path:
+          - action: api
+          - action: metrics
+
+    pathDefaults:
+      # No local recording: clips/evidence are fetched from the vendor APIs,
+      # so there is no volume to write to. This makes GET /api/buses/{id}/recording
+      # return playback URLs with nothing behind them.
+      record: no
+
+    paths:
+      all_others:
+        source: publisher
+---
 apiVersion: v1
 kind: ConfigMap
 metadata:
   name: vendors-config
   namespace: bms-dev
 data:
-  vendors.json: |
-    {
-      "sumithlive": { "baseUrl": "https://trakzee2.uffizio.com", "username": "vishvam@Login.com", "password": "", "extra": { "projectId": "37" } },
-      "chemitoapi": { "baseUrl": "https://itms-gateway.gna.energy:22056", "username": "media-live", "password": "",
-                      "extra": { "liveAccounts": [ { "username": "media-live1" }, { "username": "media-live2" }, { "username": "media-live3" },
-                                                   { "username": "media-live4" }, { "username": "media-live5" } ] } }
-    }
-  buses.json: |
+  buses.json: |+
     {
       "GJ03BZ0327": { "vendor": "sumithlive", "vendorParams": { "plateNo": "GJ03BZ0327", "projectId": "37" } },
+      "GJ03BZ2174": { "vendor": "sumithlive", "vendorParams": { "plateNo": "GJ03BZ2174", "projectId": "37" } },
+      "GJ03BZ2388": { "vendor": "sumithlive", "vendorParams": { "plateNo": "GJ03BZ2388", "projectId": "37" } },
+      "GJ03BZ4198": { "vendor": "sumithlive", "vendorParams": { "plateNo": "GJ03BZ4198", "projectId": "37" } },
+      "GJ03BZ4392": { "vendor": "sumithlive", "vendorParams": { "plateNo": "GJ03BZ4392", "projectId": "37" } },
+      "GJ03CU0096": { "vendor": "sumithlive", "vendorParams": { "plateNo": "GJ03CU0096", "projectId": "37" } },
+      "GJ03CU0206": { "vendor": "sumithlive", "vendorParams": { "plateNo": "GJ03CU0206", "projectId": "37" } },
       "DLPD8611": { "vendor": "chemitoapi", "vendorParams": { "terid": "00C400403F" } }
     }
 
+  vendors.json: |
+    {
+      "castmaster": { "baseUrl": "https://cmmipl.org:22056", "username": "admin", "password": "" },
+      "sumithlive": { "baseUrl": "https://trakzee2.uffizio.com", "username": "vishvam@Login.com", "password": "", "extra": { "projectId": "37" } },
+      "chemitoapi": {
+        "baseUrl": "https://itms-gateway.gna.energy:22056",
+        "username": "media-live",
+        "password": "",
+        "extra": {
+          "liveAccounts": [
+            { "username": "media-live1" },
+            { "username": "media-live2" },
+            { "username": "media-live3" },
+            { "username": "media-live4" },
+            { "username": "media-live5" }
+          ]
+        }
+      }
+    }
 ---
-# vendor-credentials (vendor passwords) and bms-api-auth (the API bearer
-# token) are NOT defined here on purpose, and are REUSED from the Go
-# deployment as-is — same names, same Secret objects, nothing to recreate.
-# The extra castmaster-password key left over in vendor-credentials is
-# simply unused now; harmless to leave or remove. See DEPLOY.md if either
-# secret doesn't exist yet.
-
----
-# Single container: just the Python API — no MediaMTX, no ffmpeg, no
-# supervisord, so no localhost sidecar call and no second process to
-# supervise inside the pod.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -64,8 +115,6 @@ metadata:
   namespace: bms-dev
 spec:
   replicas: 1
-  strategy:
-    type: Recreate   # one active vendor session per account — see DEPLOY.md
   selector:
     matchLabels:
       app: bms-video
@@ -74,136 +123,204 @@ spec:
       labels:
         app: bms-video
     spec:
-      # Same reachability caveat as the Go deployment: this node has no
-      # outbound internet, so vendor calls (Chemito, Sumith) get TCP RST
-      # there. Keep this pod off it too.
+      volumes:
+      - name: demo-sets
+        persistentVolumeClaim:
+          claimName: demo-sets
+      - name: config
+        configMap:
+          name: mediamtx-config
+          defaultMode: 420
+      - name: vendor-config
+        configMap:
+          name: vendors-config
+          defaultMode: 420
+      containers:
+      - name: bms-video
+        image: 475560691356.dkr.ecr.ap-south-1.amazonaws.com/bms/video/dev:latest
+        ports:
+        - containerPort: 8080
+          protocol: TCP
+        - containerPort: 1935
+          protocol: TCP
+        - containerPort: 30189
+          protocol: UDP
+        - containerPort: 9500
+          protocol: TCP
+        - containerPort: 9501
+          protocol: TCP
+        env:
+        - name: API_TOKEN
+          valueFrom:
+            configMapKeyRef:
+              name: vendor-credentials
+              key: API_TOKEN
+              optional: true
+        - name: MTX_WEBRTCADDITIONALHOSTS
+          value: bms-media.gna.energy
+        - name: MTX_WEBRTCLOCALUDPADDRESS
+          value: :30189
+        - name: CORS_ALLOWED_ORIGIN
+          value: '*'
+        - name: VENDORS_CONFIG
+          value: /config/vendors.json
+        - name: BUSES_CONFIG
+          value: /config/buses.json
+        - name: VENDOR_CASTMASTER_PASSWORD
+          valueFrom:
+            configMapKeyRef:
+              name: vendor-credentials
+              key: castmaster-password
+              optional: true
+        - name: VENDOR_SUMITHLIVE_PASSWORD
+          valueFrom:
+            configMapKeyRef:
+              name: vendor-credentials
+              key: sumithlive-password
+              optional: true
+        - name: VENDOR_CHEMITOAPI_PASSWORD
+          valueFrom:
+            configMapKeyRef:
+              name: vendor-credentials
+              key: chemitoapi-password
+              optional: true
+        - name: VENDOR_CHEMITOAPI_PASSWORD_1
+          valueFrom:
+            secretKeyRef:
+              name: vendor-credentials
+              key: chemitoapi-password-1
+              optional: true
+        - name: VENDOR_CHEMITOAPI_PASSWORD_2
+          valueFrom:
+            secretKeyRef:
+              name: vendor-credentials
+              key: chemitoapi-password-2
+              optional: true
+        - name: VENDOR_CHEMITOAPI_PASSWORD_3
+          valueFrom:
+            secretKeyRef:
+              name: vendor-credentials
+              key: chemitoapi-password-3
+              optional: true
+        - name: VENDOR_CHEMITOAPI_PASSWORD_4
+          valueFrom:
+            secretKeyRef:
+              name: vendor-credentials
+              key: chemitoapi-password-4
+              optional: true
+        - name: VENDOR_CHEMITOAPI_PASSWORD_5
+          valueFrom:
+            secretKeyRef:
+              name: vendor-credentials
+              key: chemitoapi-password-5
+              optional: true
+        resources:
+          limits:
+            cpu: '1'
+            memory: 1Gi
+          requests:
+            cpu: 250m
+            memory: 320Mi
+        volumeMounts:
+        - name: demo-sets
+          readOnly: true
+          mountPath: /app/demo-sets
+        - name: config
+          mountPath: /mediamtx.yml
+          subPath: mediamtx.yml
+        - name: vendor-config
+          mountPath: /config
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 8080
+            scheme: HTTP
+          initialDelaySeconds: 8
+          timeoutSeconds: 1
+          periodSeconds: 10
+          successThreshold: 1
+          failureThreshold: 3
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: 8080
+            scheme: HTTP
+          initialDelaySeconds: 3
+          timeoutSeconds: 1
+          periodSeconds: 5
+          successThreshold: 1
+          failureThreshold: 3
+        terminationMessagePath: /dev/termination-log
+        terminationMessagePolicy: File
+        imagePullPolicy: Always
+        securityContext:
+          runAsUser: 10001
+          runAsNonRoot: true
+      restartPolicy: Always
+      terminationGracePeriodSeconds: 30
+      dnsPolicy: ClusterFirst
+      securityContext: {}
+      imagePullSecrets:
+      - name: ecr-pull-secret
       affinity:
         nodeAffinity:
           requiredDuringSchedulingIgnoredDuringExecution:
             nodeSelectorTerms:
-              - matchExpressions:
-                  - key: kubernetes.io/hostname
-                    operator: NotIn
-                    values:
-                      - "ip-172-31-4-81"
-      imagePullSecrets:
-        - name: ecr-pull-secret
-      containers:
-        - name: bms-video
-          image: 475560691356.dkr.ecr.ap-south-1.amazonaws.com/bms/video/dev:latest
-          imagePullPolicy: Always
-          env:
-            - name: ADDR
-              value: "0.0.0.0"
-            - name: PORT
-              value: "8080"
-            # CORS for the JSON API. "*" is a placeholder — pin this to the
-            # real frontend origin before this is reachable from production.
-            - name: CORS_ALLOWED_ORIGIN
-              value: "*"
-            # Shared bearer token for every route except /health. Without
-            # it the API is open to anyone who can reach the NodePort.
-            # optional:true so a missing secret does not crash-loop the
-            # pod, it just leaves the API unauthenticated and says so in
-            # the log.
-            - name: API_TOKEN
-              valueFrom:
-                secretKeyRef:
-                  name: bms-api-auth
-                  key: token
-                  optional: true
-            - name: VENDORS_CONFIG
-              value: "/config/vendors.json"
-            - name: BUSES_CONFIG
-              value: "/config/buses.json"
-            # Passwords only — the rest of each vendor's config comes from
-            # the vendors-config ConfigMap (mounted below). A Secret, not a
-            # ConfigMap: these are live vendor credentials and a ConfigMap
-            # is readable by anyone with namespace read access.
-            - name: VENDOR_SUMITHLIVE_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: vendor-credentials
-                  key: sumithlive-password
-                  optional: true
-            - name: VENDOR_CHEMITOAPI_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: vendor-credentials
-                  key: chemitoapi-password
-                  optional: true
-            # Live-overflow accounts media-live1..5 (chemitoapi
-            # extra.liveAccounts in vendors.json above), _N = media-liveN.
-            - name: VENDOR_CHEMITOAPI_PASSWORD_1
-              valueFrom: { secretKeyRef: { name: vendor-credentials, key: chemitoapi-password-1, optional: true } }
-            - name: VENDOR_CHEMITOAPI_PASSWORD_2
-              valueFrom: { secretKeyRef: { name: vendor-credentials, key: chemitoapi-password-2, optional: true } }
-            - name: VENDOR_CHEMITOAPI_PASSWORD_3
-              valueFrom: { secretKeyRef: { name: vendor-credentials, key: chemitoapi-password-3, optional: true } }
-            - name: VENDOR_CHEMITOAPI_PASSWORD_4
-              valueFrom: { secretKeyRef: { name: vendor-credentials, key: chemitoapi-password-4, optional: true } }
-            - name: VENDOR_CHEMITOAPI_PASSWORD_5
-              valueFrom: { secretKeyRef: { name: vendor-credentials, key: chemitoapi-password-5, optional: true } }
-          ports:
-            - containerPort: 8080
-              protocol: TCP   # the one API — GET /api/fleet, GET /api/stream/{id}, POST /api/stream/{id}/stop
-          volumeMounts:
-            - name: vendor-config
-              mountPath: /config
-            - name: demo-sets
-              mountPath: /app/demo-sets
-              readOnly: true
-          readinessProbe:
-            httpGet:
-              path: /health
-              port: 8080
-            initialDelaySeconds: 2
-            periodSeconds: 5
-          livenessProbe:
-            httpGet:
-              path: /health
-              port: 8080
-            initialDelaySeconds: 5
-            periodSeconds: 10
-          resources:
-            # Real cameras never pass through this pod (vendor URLs go
-            # straight to the browser). The extra headroom is for the demo
-            # feeds only (Prod/demo.py): seven ffmpegs looping demo/1..7.mp4
-            # with -c copy (no transcoding) into a localhost MediaMTX, HLS
-            # served back through the API. Set DEMO_ENABLED=0 to drop it.
-            requests:
-              cpu: 100m
-              memory: 128Mi
-            limits:
-              cpu: 500m
-              memory: 512Mi
-          securityContext:
-            runAsNonRoot: true
-            runAsUser: 10001
-      volumes:
-        - name: vendor-config
-          configMap:
-            name: vendors-config
-        # Per-bus demo footage, filled from S3 - see demo-sets-storage.yaml,
-        # which must be applied first (the pod waits for this volume).
-        - name: demo-sets
-          persistentVolumeClaim:
-            claimName: demo-sets
-
+            - matchExpressions:
+              - key: kubernetes.io/hostname
+                operator: NotIn
+                values:
+                - ip-172-31-4-81
+      schedulerName: default-scheduler
+  strategy:
+    type: Recreate
+  revisionHistoryLimit: 10
+  progressDeadlineSeconds: 600
 ---
-# Same name and NodePort (30080) as the Go deployment's `backend` Service —
-# this apply replaces its selector/targetPort in place. Anything already
-# pointing at http://<node-ip>:30080/... keeps working unchanged.
 apiVersion: v1
 kind: Service
 metadata:
   name: backend
   namespace: bms-dev
 spec:
-  type: NodePort
+  ports:
+  - protocol: TCP
+    port: 80
+    targetPort: 8080
+    nodePort: 30080
   selector:
     app: bms-video
+  type: NodePort
+  externalTrafficPolicy: Cluster
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: bms-ingest
+  namespace: bms-dev
+spec:
   ports:
-    - port: 80
-      targetPort: 8080
-      nodePort: 30080
+  - name: rtmp
+    protocol: TCP
+    port: 1935
+    targetPort: 1935
+    nodePort: 31935
+  - name: webrtc-media
+    protocol: UDP
+    port: 30189
+    targetPort: 30189
+    nodePort: 30189
+  - name: n9m-signal
+    protocol: TCP
+    port: 9500
+    targetPort: 9500
+    nodePort: 30500
+  - name: n9m-media
+    protocol: TCP
+    port: 9501
+    targetPort: 9501
+    nodePort: 30501
+  selector:
+    app: bms-video
+  type: NodePort
+  externalTrafficPolicy: Cluster

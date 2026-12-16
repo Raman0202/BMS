@@ -201,10 +201,9 @@ No SSH needed:
 3. Portainer: apply `demo-sets-storage.yaml`, wait until the Job
    `demo-sets-load` is Completed. Its log must end with `15` and the size.
 4. Build and push the image (see above).
-5. Portainer: edit the manifest bms-video already runs from, adding only the
-   `demo-sets` volumeMount and volume from `portainer-stack.yaml`. Don't apply
-   that whole file over it: on 2026-12-16 the cluster's env, memory limit and
-   vendors-config differed from it.
+5. Portainer: restart bms-video. `portainer-stack.yaml` already mounts the
+   volume; it equals the cluster and the manifest saved in Portainer (stack 16,
+   2026-12-16), so applying it again is safe. Change all three together.
 6. The log must say `demo: 15 demo sets for 50 buses`. Then deploy the frontend.
 
 The sets are read at start: restart the pod after changing them.
