@@ -15,7 +15,7 @@ spec:
   storageClassName: longhorn
   resources:
     requests:
-      storage: 10Gi   # 4.7 GB used
+      storage: 20Gi   # 42 sets = 13 GB
 ---
 apiVersion: batch/v1
 kind: Job

@@ -31,7 +31,8 @@ from vendorclients.chemitoapi import APIError, Client  # noqa: E402
 OUT = "C:/bms-recordings"
 FROM, TO = "12:00:00", "14:00:00"
 BUSES = {"DL1PD8621", "DL1PD8679", "DL1PD8588", "DL1PD8633", "DLPD8611",
-         "DL1PD8586", "DL1PD8587", "DL1PD8641", "DL1PD8643", "DL1PD8673"}
+         "DL1PD8586", "DL1PD8587", "DL1PD8641", "DL1PD8643", "DL1PD8673",
+         "DL1PD8584", "DLPD8594", "DL1PD8627", "DL1PD8659"}  # every bus on the account
 DAYS = 3  # per bus, newest first; a task already created counts, whatever its day
 CLIP = timedelta(minutes=10)  # one clip per bus and day, at a random start inside FROM..TO
 CAMS = list(range(1, 8))
